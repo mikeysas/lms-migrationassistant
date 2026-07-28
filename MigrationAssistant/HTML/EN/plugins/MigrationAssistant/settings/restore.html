@@ -227,7 +227,14 @@
 				if (value == 0) {
 					migaSetButtonsDisabled(false);
 					document.getElementById('migabackuprestoreprogresswrapper').style.display = 'none';
-					clearInterval(migaStatusInterval);
+					// Intentionally NOT clearing migaStatusInterval here. If this
+					// one-shot backuprestoreresult fetch below fails for any
+					// transient reason, the interval simply tries the whole
+					// status_backuprestore -> backuprestoreresult chain again on
+					// the next 3-second tick, instead of leaving the page stuck
+					// showing a stale "in progress" message forever with nothing
+					// left polling to recover it. The interval is cleared once a
+					// final result (3/4/5) is actually received and displayed.
 					migaGetPrefVal('backuprestoreresult');
 				} else {
 					migaSetButtonsDisabled(true);
@@ -241,19 +248,30 @@
 				document.getElementById('migabackuprestoreprogressbar').style.width = value + '%';
 			} else if (prefName == 'backuprestoreresult') {
 				if (value == 3) {
-					migaShowStatus('[% "PLUGIN_MIGRATIONSASSISTANT_SETTINGS_RESTORE_SUCCESS" | string %]', 'migasuccess');
-					[% IF restoreReload %]
-					setTimeout(function() { window.location.href = window.location.pathname; }, 500);
-					[% END %]
+					clearInterval(migaStatusInterval);
+					// Always reload on success - the restart banner itself is
+					// server-rendered and only appears via a fresh page load
+					// (beforeRender), not via this JS status update. Gating
+					// this on the restoreReload flag captured at initial page
+					// load is unreliable once plugin installs make the whole
+					// restore take much longer than a moment: that flag can
+					// still be false in the already-loaded page even once the
+					// restore has actually finished successfully.
+					migaShowStatus('[% "PLUGIN_MIGRATIONSASSISTANT_SETTINGS_RESTORE_SUCCESS" | string %] [% "PLUGIN_MIGRATIONSASSISTANT_SETTINGS_RESTORE_RELOADING" | string %]', 'migasuccess');
+					setTimeout(function() { window.location.href = window.location.pathname; }, 6000);
 				} else if (value == 4) {
+					clearInterval(migaStatusInterval);
 					migaShowStatus('[% "PLUGIN_MIGRATIONSASSISTANT_SETTINGS_RESTORE_ERROR" | string %]', 'migaerror');
 					setTimeout(migaGetPrefVal, 3000, 'backuprestoreresult', '0');
 				} else if (value == 5) {
-					migaShowStatus('[% "PLUGIN_MIGRATIONSASSISTANT_SETTINGS_RESTORE_SUCCESS_RESCAN_NEEDED" | string %]', 'migasuccess');
-					[% IF restoreReload %]
-					setTimeout(function() { window.location.href = window.location.pathname; }, 500);
-					[% END %]
+					clearInterval(migaStatusInterval);
+					migaShowStatus('[% "PLUGIN_MIGRATIONSASSISTANT_SETTINGS_RESTORE_SUCCESS_RESCAN_NEEDED" | string %] [% "PLUGIN_MIGRATIONSASSISTANT_SETTINGS_RESTORE_RELOADING" | string %]', 'migasuccess');
+					setTimeout(function() { window.location.href = window.location.pathname; }, 6000);
 				}
+				// if value is something unexpected (not 3/4/5) we deliberately
+				// do nothing here and do not clear the interval - the next
+				// 3-second tick will just ask status_backuprestore again and
+				// retry the whole chain.
 			}
 		}).catch(function(error) {
 			console.log(error);
